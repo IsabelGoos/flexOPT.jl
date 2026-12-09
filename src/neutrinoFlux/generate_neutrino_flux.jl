@@ -26,7 +26,7 @@ a 6-tuple (or 10-tuple, if `return_uncertainties::Bool` is true) with the follow
 - `AntiNuMu_flux` 
 - `AntiNue_flux`
 - `Energies`
-- `cosθs`
+- `cosθgrid`
 (followed by the corresponding uncertainties if `return_uncertainties::Bool` is true, in the same order).
 """
 produce_neutrino_flux(bin_centers_arrays::NamedTuple{names, <:NTuple{2, AbstractVector{<:Real}}}) where {names} =
@@ -41,7 +41,7 @@ function produce_neutrino_flux(user_params::Dict{String, Any})
     # Pick the model and parameter set.
     if haskey(user_params, "model")
         model  = _validate_neutrino_flux_model(Symbol(uppercasefirst(lowercase(string(user_params["model"])))))
-        params = MODEL_2_PARAMSTYPE[model]()      
+        params = MODEL_2_PARAMSTYPE[model]() 
     else
         model  = DEFAULT_NUFLUX_MODEL[]
         params = DEFAULT_NUFLUX_PARAMS[]          
@@ -52,13 +52,13 @@ function produce_neutrino_flux(user_params::Dict{String, Any})
         Symbol(k) => v for (k, v) in user_params if k ∉ ("model", "bin_centers_arrays")
     )  
     params_validated = _validate_parameters(_update_parameters(params; updates...))
-
+    
     # Dictionary expected by the _produce_*_neutrino_flux functions.
     backend_params = Dict{String, Any}(
         String(f) => getfield(params_validated, f) for f in fieldnames(typeof(params_validated))
     )
     backend_params["model"]              = model
-    backend_params["bin_centers_arrays"] = _validate_flux_binning(user_params["bin_centers_arrays"])
+    backend_params["bin_centers_arrays"] = _validate_flux_binning(user_params["bin_centers_arrays"], model)
 
     return_uncertainties                = backend_params["return_uncertainties"]
     angles_separation                   = backend_params["angles_separation"]
@@ -247,7 +247,7 @@ end
 # ============================================================================
 
 """
-    _validate_flux_binning(bin_centers_arrays)
+    _validate_flux_binning(bin_centers_arrays, model)
 
 Validate the binning of a neutrino flux table and return clean grids.
 
@@ -280,6 +280,30 @@ function _validate_flux_binning(
     _check_bins_in_range(energies, cosθgrid, E_range, cosθ_range)
     
     return (; energies, cosθgrid)
+end
+
+function _validate_flux_binning(
+    bin_centers_arrays::NamedTuple{names, <:NTuple{3, AbstractVector{<:Real}}},
+    model::Symbol) where {names}
+
+    # Check the name.
+    hasproperty(bin_centers_arrays, :ϕgrid) ||
+        throw(ArgumentError("`bin_centers_arrays` must contain `ϕgrid`."))
+       
+    # Energies and cosθ: reuse the 2-grid method from above.
+    validated_binning = _validate_flux_binning(
+        (energies = bin_centers_arrays.energies, cosθgrid = bin_centers_arrays.cosθgrid),
+        model,
+    )
+
+    # Azimuth only.
+    ϕgrid = Float64.(collect(bin_centers_arrays.ϕgrid))
+    isempty(ϕgrid) && throw(ArgumentError("`ϕgrid` cannot be empty."))
+    all(diff(ϕgrid) .> 0) || throw(ArgumentError("`ϕgrid` must be strictly increasing."))
+    (first(ϕgrid) >= 0 && last(ϕgrid) <= 360) ||
+        throw(ArgumentError("`ϕgrid` must lie within [0, 360] degrees."))
+
+    return (; validated_binning.energies, validated_binning.cosθgrid, ϕgrid)
 end
 
 """
@@ -361,7 +385,7 @@ function _produce_honda_neutrino_flux(nuflux_params::Dict{String, Any})
             "AntiNuMu_flux" => collect(flux_reshaped[:, :, 3]),
             "AntiNue_flux"  => collect(flux_reshaped[:, :, 5]),
             "Energies"      => flux_reshaped[:, 1, 1],
-            "cosθs"         => range(-1.0, .9, length=n_cosθ).+0.05
+            "cosθgrid"         => range(-1.0, .9, length=n_cosθ).+0.05
         )
 
     elseif angles_sep === :variable_ϕ
@@ -443,38 +467,39 @@ function _produce_daemonflux_neutrino_flux(nuflux_params::Dict{String, Any}, pyt
     E_scaling = 1.0e4 ./ (E_new .^ 3)
 
     # Fetch raw daemonflux values.
+    to_vec(x) = pythoncall.pyconvert(Vector{Float64}, x)
     @views for (i, θ) in enumerate(θ_new)
         # flux values
-        NuMu_flux[i, :]     .= pyconvert(Vector{Float64}, nuflux.flux(E_new, θ, keys.numu,  params=params)) .* E_scaling
-        Nue_flux[i, :]      .= pyconvert(Vector{Float64}, nuflux.flux(E_new, θ, keys.nue,   params=params)) .* E_scaling
-        AntiNuMu_flux[i, :] .= pyconvert(Vector{Float64}, nuflux.flux(E_new, θ, keys.anumu, params=params)) .* E_scaling
-        AntiNue_flux[i, :]  .= pyconvert(Vector{Float64}, nuflux.flux(E_new, θ, keys.anue,  params=params)) .* E_scaling
+        NuMu_flux[i, :]     .= to_vec(nuflux.flux(E_new, θ, keys.numu,  params=params)) .* E_scaling
+        Nue_flux[i, :]      .= to_vec(nuflux.flux(E_new, θ, keys.nue,   params=params)) .* E_scaling
+        AntiNuMu_flux[i, :] .= to_vec(nuflux.flux(E_new, θ, keys.anumu, params=params)) .* E_scaling
+        AntiNue_flux[i, :]  .= to_vec(nuflux.flux(E_new, θ, keys.anue,  params=params)) .* E_scaling
         # flux uncertainties
         # E_scaling relevant here too? TODO: check
         if return_uncertainties
-            NuMu_flux_err[i, :]     .= pyconvert(Vector{Float64}, nuflux.error(E_new, θ, keys.numu))
-            Nue_flux_err[i, :]      .= pyconvert(Vector{Float64}, nuflux.error(E_new, θ, keys.nue))
-            AntiNuMu_flux_err[i, :] .= pyconvert(Vector{Float64}, nuflux.error(E_new, θ, keys.anumu))
-            AntiNue_flux_err[i, :]  .= pyconvert(Vector{Float64}, nuflux.error(E_new, θ, keys.anue))
+            NuMu_flux_err[i, :]     .= to_vec(nuflux.error(E_new, θ, keys.numu))  .* E_scaling
+            Nue_flux_err[i, :]      .= to_vec(nuflux.error(E_new, θ, keys.nue))   .* E_scaling
+            AntiNuMu_flux_err[i, :] .= to_vec(nuflux.error(E_new, θ, keys.anumu)) .* E_scaling
+            AntiNue_flux_err[i, :]  .= to_vec(nuflux.error(E_new, θ, keys.anue))  .* E_scaling
         end
     end
 
     # Prepare dictionary for output.
     results = Dict{String, Any}(
-        "NuMu_flux"     => NuMu_flux,
-        "Nue_flux"      => Nue_flux,
-        "AntiNuMu_flux" => AntiNuMu_flux,
-        "AntiNue_flux"  => AntiNue_flux
+        "NuMu_flux"     => collect(NuMu_flux'),
+        "Nue_flux"      => collect(Nue_flux'),
+        "AntiNuMu_flux" => collect(AntiNuMu_flux'),
+        "AntiNue_flux"  => collect(AntiNue_flux')
     )
     if return_uncertainties
-        results["NuMu_flux_err"]     = NuMu_flux_err
-        results["Nue_flux_err"]      = Nue_flux_err
-        results["AntiNuMu_flux_err"] = AntiNuMu_flux_err
-        results["AntiNue_flux_err"]  = AntiNue_flux_err
+        results["NuMu_flux_err"]     = collect(NuMu_flux_err')
+        results["Nue_flux_err"]      = collect(Nue_flux_err')
+        results["AntiNuMu_flux_err"] = collect(AntiNuMu_flux_err')
+        results["AntiNue_flux_err"]  = collect(AntiNue_flux_err')
     end
 
     results["Energies"] = E_new
-    results["cosθs"]    = cosθ_new
+    results["cosθgrid"] = cosθ_new
 
     return results
 
@@ -721,7 +746,7 @@ function _produce_cheng_neutrino_flux(nuflux_params::Dict{String, Any})
             "AntiNuMu_flux" => collect(flux_reshaped[:, :, 3]),
             "AntiNue_flux"  => collect(flux_reshaped[:, :, 5]),
             "Energies"      => flux_reshaped[:, 1, 1],
-            "cosθs"         => range(-1.0, .9, length=n_cosθ).+0.05
+            "cosθgrid"         => range(-1.0, .9, length=n_cosθ).+0.05
         )
 
     elseif angles_sep === :variable_ϕ
@@ -740,7 +765,7 @@ function _produce_cheng_neutrino_flux(nuflux_params::Dict{String, Any})
             "AntiNuMu_flux" => collect(A[:, :, :, 3]),
             "AntiNue_flux"  => collect(A[:, :, :, 5]),
             "Energies"      => A[:, 1, 1, 1],
-            "cosθs"         => range(-1.0, .9, length=n_cosθ) .+0.05,
+            "cosθgrid"         => range(-1.0, .9, length=n_cosθ) .+0.05,
             "ϕs"            => range(0, 330.0, length=n_ϕ) .+15.
         )
 
@@ -853,11 +878,13 @@ The interpolation is linear in `log(E)` and `log(Phi)` and linear in `cosθ`.
 # Returns
 A matrix of size `length(E_new) × length(cosθ_new)`.
 """
-function _get_interpolated_flux(F_orig::AbstractMatrix{<:Real}, 
-                                E_orig::AbstractVector{<:Real}, 
-                                cosθ_orig::AbstractVector{<:Real}, 
-                                model::Symbol, 
-                                bin_centers_arrays::NTuple{2, AbstractVector{<:Real}})
+function _get_interpolated_flux(
+    F_orig::AbstractMatrix{<:Real}, 
+    E_orig::AbstractVector{<:Real}, 
+    cosθ_orig::AbstractVector{<:Real}, 
+    model::Symbol, 
+    bin_centers_arrays::NamedTuple{names, <:NTuple{2, AbstractVector{<:Real}}}
+    ) where {names}
 
     # Check if the new bin centers are within the allowed range.
     E_range, cosθ_range = MODEL_2_RANGETYPE[model]
@@ -881,12 +908,14 @@ function _get_interpolated_flux(F_orig::AbstractMatrix{<:Real},
     return Phi_new
 end
 
-function _get_interpolated_flux(F_orig::AbstractArray{<:Real, 3},
-                                E_orig::AbstractVector{<:Real},
-                                cosθ_orig::AbstractVector{<:Real},
-                                ϕ_orig::AbstractVector{<:Real},        
-                                model::Symbol,
-                                bin_centers_arrays::NTuple{3, AbstractVector{<:Real}})
+function _get_interpolated_flux(
+    F_orig::AbstractArray{<:Real, 3},                                
+    E_orig::AbstractVector{<:Real},                                
+    cosθ_orig::AbstractVector{<:Real},                               
+    ϕ_orig::AbstractVector{<:Real},                     
+    model::Symbol,                            
+    bin_centers_arrays::NamedTuple{names, <:NTuple{2, AbstractVector{<:Real}}}
+) where {names}
 
     # Check if the new bin centers are within the allowed range.
     E_range, cosθ_range    = MODEL_2_RANGETYPE[model]
