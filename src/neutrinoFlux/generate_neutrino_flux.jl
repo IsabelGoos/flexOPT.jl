@@ -99,51 +99,7 @@ function produce_neutrino_flux(user_params::Dict{String, Any})
         nuflux_new["cosθgrid"] = collect(bins_new[2])
 
         # Now that interpolation has been done, uncertainties can be included.
-        if return_uncertainties
-
-            if model === :Honda
-                rel_err = map(E -> E < 10.0 ? 0.07 : (E <= 100.0 ? 0.14 : 0.25), nuflux_new["Energies"])
-                for (key, key_err) in zip(FLUX_KEYS, FLUX_ERRS_KEYS)
-                    nuflux_new[key_err] = nuflux_new[key] .* rel_err
-                end
-            end
-
-            if model === :Cheng
-                E_new    = nuflux_new["Energies"]
-                cosθ_new = nuflux_new["cosθgrid"]
-
-                E_pts = [0.35, 0.6, 1.0, 2.0, 5.0, 10.0, 30.0, 50.0, 100.0]
-                #                           0.35   0.6    1      2      5     10     30     50    100
-                errs_vert = Dict(
-                    "NuMu_flux_err"     => [0.175, 0.095, 0.058, 0.052, 0.072, 0.090, 0.115, 0.140, 0.180],
-                    "Nue_flux_err"      => [0.225, 0.120, 0.075, 0.050, 0.035, 0.042, 0.075, 0.115, 0.225],
-                    "AntiNuMu_flux_err" => [0.170, 0.090, 0.060, 0.043, 0.038, 0.047, 0.065, 0.075, 0.100],
-                    "AntiNue_flux_err"  => [0.225, 0.120, 0.080, 0.055, 0.042, 0.050, 0.085, 0.125, 0.275],
-                )
-                errs_hor = Dict(
-                    "Nue_flux_err"      => [0.280, 0.130, 0.072, 0.045, 0.030, 0.022, 0.020, 0.020, 0.020],
-                    "NuMu_flux_err"     => [0.200, 0.100, 0.057, 0.048, 0.047, 0.048, 0.054, 0.058, 0.066],
-                    "AntiNuMu_flux_err" => [0.200, 0.100, 0.058, 0.038, 0.030, 0.027, 0.030, 0.033, 0.037],
-                    "AntiNue_flux_err"  => [0.270, 0.130, 0.072, 0.048, 0.032, 0.022, 0.020, 0.020, 0.020],
-                )
-                w = abs.(cosθ_new)'
-
-                for key in FLUX_KEYS
-                    itp_v = extrapolate(interpolate(log10.(E_pts), errs_vert[key * "_err"], FritschCarlsonMonotonicInterpolation()), Flat())
-                    itp_h = extrapolate(interpolate(log10.(E_pts), errs_hor[key * "_err"],  FritschCarlsonMonotonicInterpolation()), Flat())
-
-                    errs_v = itp_v.(log10.(E_new))    
-                    errs_h = itp_h.(log10.(E_new))
-
-                    # Linear interpolation wrt angle.
-                    rel_err = errs_h .+ (errs_v .- errs_h) .* w    
-
-                    nuflux_new[key * "_err"] = nuflux_new[key] .* rel_err
-                end
-
-            end
-
-        end
+        return_uncertainties && _add_flux_uncertainties!(nuflux_new, model)
 
         nuflux = nuflux_new
     end
@@ -947,6 +903,79 @@ function _get_interpolated_flux(
 end
 
 # ============================================================================
+# Uncertainties of the interpolated fluxes
+# ============================================================================
+
+# Cheng: relative uncertainties at the vertical and horizontal directions,
+# given at these energies [GeV].
+const CHENG_ERR_ENERGIES = [0.35, 0.6, 1.0, 2.0, 5.0, 10.0, 30.0, 50.0, 100.0]
+
+const CHENG_ERRS_VERT = Dict(
+    "NuMu_flux"     => [0.175, 0.095, 0.058, 0.052, 0.072, 0.090, 0.115, 0.140, 0.180],
+    "Nue_flux"      => [0.225, 0.120, 0.075, 0.050, 0.035, 0.042, 0.075, 0.115, 0.225],
+    "AntiNuMu_flux" => [0.170, 0.090, 0.060, 0.043, 0.038, 0.047, 0.065, 0.075, 0.100],
+    "AntiNue_flux"  => [0.225, 0.120, 0.080, 0.055, 0.042, 0.050, 0.085, 0.125, 0.275],
+)
+const CHENG_ERRS_HOR = Dict(
+    "NuMu_flux"     => [0.200, 0.100, 0.057, 0.048, 0.047, 0.048, 0.054, 0.058, 0.066],
+    "Nue_flux"      => [0.280, 0.130, 0.072, 0.045, 0.030, 0.022, 0.020, 0.020, 0.020],
+    "AntiNuMu_flux" => [0.200, 0.100, 0.058, 0.038, 0.030, 0.027, 0.030, 0.033, 0.037],
+    "AntiNue_flux"  => [0.270, 0.130, 0.072, 0.048, 0.032, 0.022, 0.020, 0.020, 0.020],
+)
+
+"""
+    _add_flux_uncertainties!(nuflux, model)
+
+Add the uncertainty entries to `nuflux`, a dictionary of fluxes.
+
+- `:Honda`: relative uncertainty that depends only on energy (7 % below 10 GeV,
+  14 % up to 100 GeV, 25 % above).
+- `:Cheng`: relative uncertainty interpolated in log(E) for vertical and
+  horizontal directions, then linearly in |cosθ| between the two.
+
+Works for fluxes of shape `(nE, nθ)` and `(nE, nθ, nϕ)`.
+"""
+_add_flux_uncertainties!(nuflux::Dict{String, Any}, model::Symbol) =
+    _add_flux_uncertainties!(nuflux, Val(model))
+
+function _add_flux_uncertainties!(nuflux::Dict{String, Any}, ::Val{:Honda})
+
+    rel_err = map(E -> E < 10.0 ? 0.07 : (E <= 100.0 ? 0.14 : 0.25), nuflux["Energies"])
+
+    for (key, key_err) in zip(FLUX_KEYS, FLUX_ERRS_KEYS)
+        nuflux[key_err] = nuflux[key] .* rel_err   
+    end
+    return nuflux
+end
+
+function _add_flux_uncertainties!(nuflux::Dict{String, Any}, ::Val{:Cheng})
+
+    E_new    = nuflux["Energies"]
+    cosθ_new = nuflux["cosθgrid"]
+    logE_pts = log10.(CHENG_ERR_ENERGIES)
+
+    # Weight of the vertical value: 1 for vertical directions, 0 for horizontal ones. Shape (1, nθ).
+    w = abs.(cosθ_new)'
+
+    for (key, key_err) in zip(FLUX_KEYS, FLUX_ERRS_KEYS)
+        itp_v = extrapolate(interpolate(logE_pts, CHENG_ERRS_VERT[key], FritschCarlsonMonotonicInterpolation()), Flat())
+        itp_h = extrapolate(interpolate(logE_pts, CHENG_ERRS_HOR[key],  FritschCarlsonMonotonicInterpolation()), Flat())
+
+        errs_v = itp_v.(log10.(E_new))
+        errs_h = itp_h.(log10.(E_new))
+
+        # Linear interpolation wrt angle: matrix of shape (nE, nθ).
+        rel_err = errs_h .+ (errs_v .- errs_h) .* w
+
+        nuflux[key_err] = nuflux[key] .* rel_err
+    end
+    return nuflux
+end
+
+_add_flux_uncertainties!(::Dict{String, Any}, ::Val{M}) where {M} =
+    throw(ArgumentError("No uncertainty model implemented for $M."))
+
+# ============================================================================
 # Python call
 # ============================================================================
 
@@ -958,3 +987,5 @@ const _PYTHONCALL_PKGID = Base.PkgId(
 
 # Load PythonCall on first call and return the module (cheap afterwards).
 _require_pythoncall() = Base.require(_PYTHONCALL_PKGID)
+
+
