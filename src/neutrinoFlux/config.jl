@@ -34,6 +34,7 @@ Base.@kwdef struct DaemonfluxParameters <: NeutrinoFluxParameters
     flux_mode::Symbol          = :total
     return_uncertainties::Bool = false
     params_df::Union{Nothing, Dict{String, Any}} = nothing
+    angles_separation::Symbol  = :averaged_ϕ
 end
 
 """
@@ -169,8 +170,9 @@ const DAEMON_COSθ_RANGE = (-1.0, 1.0)
 
 # Associate to each model the corresponding energy and angular ranges.
 const MODEL_2_RANGETYPE = Dict{Symbol, NTuple{2, NTuple{2, Float64}}}(
-    :Honda      => (HONDA_E_RANGE, HONDA_COSθ_RANGE),
-    :Cheng      => (CHENG_E_RANGE, CHENG_COSθ_RANGE),
+    :Honda      => (HONDA_E_RANGE,  HONDA_COSθ_RANGE),
+    :Cheng      => (CHENG_E_RANGE,  CHENG_COSθ_RANGE),
+    :Daemonflux => (DAEMON_E_RANGE, DAEMON_COSθ_RANGE),
 )
 
 # ============================================================================
@@ -336,6 +338,11 @@ function _validate_parameters(p::DaemonfluxParameters)
         throw(ArgumentError(
             "Unsupported Daemonflux mode $(repr(p.flux_mode)). " *
             "Valid: $(collect(DAEMONFLUX_ALLOWED_FLUX_MODES))."
+        ))
+    haskey(ANGLES_MAPPING, p.angles_separation) ||
+        throw(ArgumentError(
+            "Unsupported Daemonflux angular separation $(repr(p.angles_separation)). " * 
+            "Valid: $(collect(keys(ANGLES_MAPPING)))."
         ))
     if !isnothing(p.params_df)
        bad_keys = [k for k in keys(p.params_df) if k ∉ DAEMONFLUX_ALLOWED_KEYS]
