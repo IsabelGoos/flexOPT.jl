@@ -88,12 +88,12 @@ function produce_neutrino_flux(user_params::Dict{String, Any})
             )
         end
         if angles_separation === :variable_ϕ
-            ϕ_orig = nuflux["ϕs"]
+            ϕ_orig = nuflux["ϕgrid"]
             nuflux_new = Dict{String, Any}( 
                 key => _get_interpolated_flux(nuflux[key], E_orig, cosθ_orig, ϕ_orig, model, bins_new)
                 for key in FLUX_KEYS
             )
-            nuflux_new["ϕs"]    = collect(bins_new[3])
+            nuflux_new["ϕgrid"]    = collect(bins_new[3])
         end
         nuflux_new["Energies"] = collect(bins_new[1])
         nuflux_new["cosθgrid"] = collect(bins_new[2])
@@ -766,7 +766,7 @@ function _produce_cheng_neutrino_flux(nuflux_params::Dict{String, Any})
             "AntiNue_flux"  => collect(A[:, :, :, 5]),
             "Energies"      => A[:, 1, 1, 1],
             "cosθgrid"         => range(-1.0, .9, length=n_cosθ) .+0.05,
-            "ϕs"            => range(0, 330.0, length=n_ϕ) .+15.
+            "ϕgrid"            => range(0, 330.0, length=n_ϕ) .+15.
         )
 
     elseif angles_sep === :averaged_ϕθ
@@ -914,7 +914,7 @@ function _get_interpolated_flux(
     cosθ_orig::AbstractVector{<:Real},                               
     ϕ_orig::AbstractVector{<:Real},                     
     model::Symbol,                            
-    bin_centers_arrays::NamedTuple{names, <:NTuple{2, AbstractVector{<:Real}}}
+    bin_centers_arrays::NamedTuple{names, <:NTuple{3, AbstractVector{<:Real}}}
 ) where {names}
 
     # Check if the new bin centers are within the allowed range.
