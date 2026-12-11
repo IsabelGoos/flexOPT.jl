@@ -104,7 +104,50 @@ function produce_neutrino_flux(user_params::Dict{String, Any})
         nuflux = nuflux_new
     end
 
-    return nuflux
+    return _flux_table_from_raw(nuflux, model)
+end
+
+"""
+    _flux_table_from_raw(table::AbstractDict, model::Symbol)
+
+Convert the dictionary into a named tuple.
+"""
+function _flux_table_from_raw(table::AbstractDict, model::Symbol)
+
+    # Binning and fluxes must all be present, otherwise the backend failed.
+    required = ("NuMu_flux", "Nue_flux", "AntiNuMu_flux", "AntiNue_flux",
+                "Energies", "cosθgrid")
+    all(name -> haskey(table, name), required) ||
+        throw(ArgumentError("flux table is incomplete: expected keys $required"))
+
+    # Uncertainties are optional: only build them if all four are there.
+    uncertainty_names = ("NuMu_flux_err", "Nue_flux_err",
+                         "AntiNuMu_flux_err", "AntiNue_flux_err")
+    uncertainties = if all(name -> haskey(table, name), uncertainty_names)
+        (νμ     = table["NuMu_flux_err"],
+         νe     = table["Nue_flux_err"],
+         antiνμ = table["AntiNuMu_flux_err"],
+         antiνe = table["AntiNue_flux_err"])
+    else
+        nothing
+    end
+
+    # Azimuth grid only exists for :variable_ϕ tables.
+    azimuth = haskey(table, "ϕgrid") ? (ϕgrid = table["ϕgrid"],) : (;)
+
+    return merge(
+        (
+            model         = model,
+            energies      = table["Energies"],
+            cosθgrid      = table["cosθgrid"],
+            νμ            = table["NuMu_flux"],
+            νe            = table["Nue_flux"],
+            antiνμ        = table["AntiNuMu_flux"],
+            antiνe        = table["AntiNue_flux"],
+            uncertainties = uncertainties,
+        ),
+        azimuth,
+    )
 end
 
 """
@@ -138,7 +181,7 @@ function produce_or_load_neutrino_flux(
     params_type = MODEL_2_PARAMSTYPE[model] 
     params      = params_type()   
     # Validate the grids.
-    validated_binning = _validate_flux_binning(bin_centers_arrays)
+    validated_binning = _validate_flux_binning(bin_centers_arrays, model)
 
     # Everything that determines the flux goes into the cache key.
     config_dict = Dict{String, Any}(
@@ -160,7 +203,7 @@ function produce_or_load_neutrino_flux(
     # Guard against stale or corrupted cache files.
     haskey(cached, "table") ||
         error("invalid neutrino-flux cache entry: missing \"table\"")
-    return cached["table"]
+    return _flux_table_from_raw(cached["table"], model)
 end
 
 """
