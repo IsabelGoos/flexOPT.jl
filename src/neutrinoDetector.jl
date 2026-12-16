@@ -1,5 +1,20 @@
 module neutrinoDetector
 
+    using JLD2, SparseArrays
+    include("neutrinoDetectorEffects/config.jl")
+    include("neutrinoDetectorEffects/generate_detector_effects.jl")
+    export produce_detector_events, set_default_detector!
+    export DEFAULT_DETECTOR, DEFAULT_DETECTOR_PARAMS
+
+
+
+
+
+    
+
+
+
+
     using CairoMakie
 
     include("neutrinoDetectorEffects/perfectDetector.jl")
