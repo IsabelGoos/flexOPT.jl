@@ -36,7 +36,7 @@ function produce_neutrino_flux(user_params::Dict{String, Any})
 
     # Make sure that user_params contains the bin centers.
     haskey(user_params, "bin_centers_arrays") ||
-        throw(ArgumentError("The key \"bin_centers_arrays\" is required: (energies, cosθgrid)."))
+        throw(ArgumentError("The key \"bin_centers_arrays\" is required."))
 
     # Pick the model and parameter set.
     if haskey(user_params, "model")
@@ -60,8 +60,8 @@ function produce_neutrino_flux(user_params::Dict{String, Any})
     backend_params["model"]              = model
     backend_params["bin_centers_arrays"] = _validate_flux_binning(user_params["bin_centers_arrays"], model)
 
-    return_uncertainties                = backend_params["return_uncertainties"]
-    angles_separation                   = backend_params["angles_separation"]
+    return_uncertainties = backend_params["return_uncertainties"]
+    angles_separation    = backend_params["angles_separation"]
 
     for (key, value) in backend_params
         println(key, " => ", value)
