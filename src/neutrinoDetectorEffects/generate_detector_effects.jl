@@ -25,21 +25,36 @@ function produce_detector_response(user_params::Dict{String, Any})
         params   = DEFAULT_DETECTOR_PARAMS[]          
     end
 
-    backend_params = Dict{String, Any}()
+    # Dictionary expected by the _produce_*_response_matrix functions.
+    backend_params = Dict{String, Any}(
+         String(f) => getfield(params, f) for f in fieldnames(typeof(params))
+    )    
     backend_params["detector"]           = detector
-    backend_params["params"]             = params
     backend_params["bin_centers_arrays"] = user_params["bin_centers_arrays"]
     # TODO backend_params["bin_centers_arrays"] = _validate_flux_binning(user_params["bin_centers_arrays"], model)
 
     # Produce and return detector response matrix.
     if detector === :Orca
-        response = _produce_orca_response_matrix(params)
+        response = _produce_orca_response_matrix(backend_params)
     elseif detector === :Dune
-        response = _produce_dune_response_matrix(params)
+        response = _produce_dune_response_matrix(backend_params)
     else  # :HyperK
-        response = _produce_hyperk_response_matrix(params)
+        response = _produce_hyperk_response_matrix(backend_params)
     end
-
     return response
 end
 
+# ============================================================================
+# ORCA
+# ============================================================================
+
+function _produce_orca_response_matrix(det_params::Dict{String, Any})
+
+    # Load response matrix: (n_true, n_reco).
+    data = load(det_params.file)
+    response_matrix = data["response_matrix"]
+
+    # TODO-> interpolate
+
+    return response_matrix'
+end
