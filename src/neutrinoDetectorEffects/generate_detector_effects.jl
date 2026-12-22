@@ -50,7 +50,7 @@ end
 
 function _produce_orca_response_matrix(det_params::Dict{String, Any})
 
-    # Load response matrix: (n_true, n_reco).
+    # Load response matrix: (dim_true, dim_reco).
     data = load(det_params["file"])
     response_matrix = data["response_matrix"]
 
