@@ -19,8 +19,7 @@ Base.@kwdef struct OrcaParameters <: DetectorParameters
 
     # File downloaded from https://opendata.km3net.de/dataset.xhtml?persistentId=doi:10.5072/FK2/Y0UXVW,
     # Oscillation Analysis ORCA433kt-y / ORCA 6, https://arxiv.org/pdf/2408.07015.
-    file::String = joinpath("..", "dataInput", "NeutrinoDetectorEffects",
-                            "response_matrix_ORCA.jld2")
+    file::String = joinpath("..", "dataInput", "NeutrinoDetectorEffects", "response_matrix_ORCA.jld2")
 
     # True tensor: (cosθ, E, particle ID, interaction type), 
     # where "particle ID": 12 (nue), 14 (numu), 16 (nutau), negative for antineutrinos,
