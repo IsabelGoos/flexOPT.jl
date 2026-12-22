@@ -352,3 +352,6 @@ function plot_interacting_events(
     )
     return (; figure, axis, plot=heatmap_plot, colorbar)
 end
+
+
+
