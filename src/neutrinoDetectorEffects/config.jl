@@ -85,6 +85,7 @@ function set_default_detector!(detector::Symbol=:Orca)
                             "Valid: $(collect(keys(DETECTOR_2_PARAMSTYPE)))."))
     params = DETECTOR_2_PARAMSTYPE[detector]()
 
+    # todo: validate detector
     DEFAULT_DETECTOR[]        = detector
     DEFAULT_DETECTOR_PARAMS[] = params
 
